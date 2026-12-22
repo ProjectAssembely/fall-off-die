@@ -325,7 +325,7 @@ function botEntry(i, n, old) {
 }
 const botMemory = {};      // what each NPC has collected on this platform
 function newRound() {      // host only
-  const demo = phase === 'menu', n = demo ? pickDemo() : my.platform, list = [];
+  const demo = phase === 'menu', n = demo ? pickDemo() : here(), list = [];
   setTheme(n); clearRound();
   if (!demo) {
     list.push({uid: net ? net.id : 'me', me: true, name: cleanName(opts.name || 'You'), look: HUMAN_LOOKS[0], lookNo: 0, st: {...my.st}, items: slotsOf(my.items)});
@@ -372,6 +372,7 @@ async function play() {
   await enter();
 }
 async function enter() {         // go to the platform we are on, with other people if there are any
+  if (opts.mode !== 'npc' && canMove()) climb(Math.min(my.platform + 1, THEMES.length - 1));      // left before the group could move up
   leaveNet(); phase = 'join'; clearRound(); setTheme(my.platform); buildPlatform(opts.size); $('chips').textContent = $('bar').textContent = ''; $('vitals').hidden = true;
   if (opts.mode !== 'npc') {
     const byCode = opts.mode === 'code'; shout('Joining');
@@ -413,7 +414,7 @@ function endRound() {
   winner = players.find(p => p.alive) || null;
   for (const p of players) if (p.npc) {          // NPCs collect too
     if (p === winner) p.st[pick(STATS).id]++;
-    if (p.bag.length < RULES.bag && rand() < .7) p.bag.push(newItem(p.bag, my.platform));
+    if (p.bag.length < RULES.bag && rand() < .7) p.bag.push(newItem(p.bag, here()));
   }
   showRoundEnd();
 }
@@ -438,14 +439,21 @@ function openLoot() {
   const p = me(); if (!p) { ready = true; return; }
   const won = winner === p, full = my.items.length >= RULES.bag, queue = [];
   my.rounds++; if (won) my.wins++;
-  for (let i = won ? (full ? RULES.winnerFull : RULES.winnerItems) : (full ? RULES.otherFull : RULES.otherItems); i > 0; i--) queue.push(newItem([...my.items, ...queue], my.platform));
+  for (let i = won ? (full ? RULES.winnerFull : RULES.winnerItems) : (full ? RULES.otherFull : RULES.otherItems); i > 0; i--) queue.push(newItem([...my.items, ...queue], here()));
   loot = {won, stat: won, got: [], queue, note: ''}; saveMy(); $('loot').hidden = false; deal();
 }
 function deal() {                // put items in the bag until it is full
   while (loot.queue.length && my.items.length < RULES.bag) { const id = loot.queue.shift(); my.items.push(id); loot.got.push(id); }
   saveMy(); drawLoot();
 }
-const together = () => net && opts.mode === 'code';      // friends on a code stay in one game, on the host's platform
+const together = () => net && opts.mode === 'code';      // friends on a code stay in one game
+const here = () => net?.th ?? my.platform;               // the platform being played: online it belongs to the whole group
+const climb = n => { my.platform = Math.max(my.platform, n); my.trades = 0; my.best = Math.max(my.best, my.platform); saveMy(); };
+function moveUp() {              // host only: one player has earned the next platform, so the whole group goes
+  if (here() >= THEMES.length - 1 || !(canMove() || players.some(p => p.remote && guests().some(g => g.peer === p.uid && g.presence.up === roundNo)))) return false;
+  net.th = here() + 1; climb(net.th); return true;
+}
+const movedText = () => `The group moves up to platform ${net.th + 1}, ${THEMES[net.th].name}`;
 const canMove = () => my.items.length >= RULES.bag && my.trades >= RULES.trades;
 const itemCard = id => `<div class="item"><u data-i="${id}"></u><p><b>${ITEMS[id].name}</b>${ITEMS[id].text}</p></div>`;
 function drawLoot() {
@@ -457,9 +465,9 @@ function drawLoot() {
     if (L.got.length) h += `<p>New in your bag</p>${L.got.map(itemCard).join('')}`;
     if (L.queue.length) h += `<p>Your bag is full. To take this item, drag another one out of your bag, or click it.</p>${itemCard(L.queue[0])}<div class="bag">${my.items.map((id, i) => `<button class="plain" data-trade="${i}" aria-label="Trade away ${ITEMS[id].name}"><u data-i="${id}"></u><small>${ITEMS[id].name}</small></button>`).join('')}</div><div class="void">Drop it here to get rid of it</div><button class="plain" data-keep="1">Keep my bag, no trade</button>`;
     else {
-      const next = canMove(), last = my.platform === THEMES.length - 1;
-      h += next ? `<p class="up">${last ? 'You cleared the last platform. Keep fighting for as long as you like.' : `Full bag and ${RULES.trades} trades. You move on to platform ${my.platform + 2}, ${THEMES[my.platform + 1].name}, where the ${THEMES[my.platform + 1].npc} are tougher.${together() && !net.host ? ' You stay with this group for now, on the host\'s platform.' : ''}`}</p>` : '';
-      h += ready ? '<p>Waiting for the other players</p>' : `<button class="go" data-next="1">${next && !last && !(together() && !net.host) ? 'Next platform' : 'Next round'}</button>`;
+      const next = canMove(), n = here() + 1, last = n === THEMES.length;
+      h += next ? `<p class="up">${last ? 'You cleared the last platform. Keep fighting for as long as you like.' : `Full bag and ${RULES.trades} trades. ${net && players.some(p => !p.npc && !p.me) ? 'Everyone in this game moves' : 'You move'} on to platform ${n + 1}, ${THEMES[n].name}, where the ${THEMES[n].npc} are tougher.`}</p>` : '';
+      h += ready ? '<p>Waiting for the other players</p>' : `<button class="go" data-next="1">${next && !last ? 'Next platform' : 'Next round'}</button>`;
     }
     h += `<div class="meters"><p>Bag ${my.items.length} of ${RULES.bag}</p><div><i style="width:${my.items.length / RULES.bag * 100}%"></i></div><p>Trades ${Math.min(my.trades, RULES.trades)} of ${RULES.trades}</p><div><i style="width:${Math.min(1, my.trades / RULES.trades) * 100}%"></i></div></div>`;
   }
@@ -491,8 +499,7 @@ $('loot').addEventListener('click', e => {
 }
 function trade(i) { const id = loot.queue.shift(); my.items[i] = id; loot.got.push(id); my.trades++; sfx.build(); deal(); }
 function lootDone() {
-  const move = canMove() && my.platform < THEMES.length - 1; if (move) { my.platform++; my.trades = 0; my.best = Math.max(my.best, my.platform); saveMy(); }
-  if (move && !together()) { $('loot').hidden = true; lock(); enter(); return; }
+  if (!net && canMove() && my.platform < THEMES.length - 1) { climb(my.platform + 1); $('loot').hidden = true; lock(); enter(); return; }
   ready = true; saveMy(); lock(); if (net) drawLoot(); else newRound();
 }
 function finishLoot() {          // the next round is starting: settle what was left open
@@ -534,7 +541,7 @@ function perform(p, id, k, d) {  // host: carry out an item use
   if (it.type === 'drink') { sfx.drink(); burst(p.x, p.y + 1.4, p.z, 8, it.art[11][7], 2); if (id === 'heal') p.hp = Math.min(p.max, p.hp + RULES.healPotion); else touch(p, it.fx); return; }
   if (id === 'mender') { sfx.build(); for (const c of near(p.x, p.z, 2.6)) if (c.state) { setCol(c, 0); if (!crumble.includes(c)) crumble.push(c); } }
   if (id === 'anchor') { sfx.build(); for (const c of near(p.x, p.z, 1.6)) if (c.state < 2) lockCol(c, 20); }
-  if (id === 'pick') { const c = colAt(p.x + Math.sin(p.face) * 1.3, p.z + Math.cos(p.face) * 1.3); if (c && c.state < 2 && c.lock <= 0) { setCol(c, 1, .3); sfx.stick(); } }
+  if (id === 'pick') { const c = colAt(p.x + Math.sin(p.face) * 1.3, p.z + Math.cos(p.face) * 1.3); if (c && c.state < 2 && c.lock <= 0) { setCol(c, 1, .1); sfx.stick(); } }
 }
 function addShot(a) {
   a.mesh = new THREE.Mesh(a.kind === 'bow' ? arrowGeo : itemGeo(a.kind), voxMat); if (a.kind !== 'bow') a.mesh.scale.setScalar(.55);
@@ -755,7 +762,11 @@ function step(dt) {
   if (phase === 'play' && left <= 1) endRound();
   if (phase === 'menu' && (left <= 1 || clock > 45)) newRound();
   if (phase === 'roundEnd' && phaseT > 2.4) openLoot();
-  if (phase === 'loot' && net && ((ready && guestsReady()) || phaseT > 45)) { finishLoot(); newRound(); }
+  if (phase === 'loot' && net && ((ready && guestsReady()) || phaseT > 45)) {
+    finishLoot(); const up = moveUp();
+    if (up && opts.mode === 'online' && !guests().length) { $('loot').hidden = true; enter(); }      // nobody to bring along: look for people on the next platform
+    else { newRound(); if (up) feed(movedText()); }
+  }
 }
 
 // ---------- online: the first person in is the host, everyone else sends their own moves ----------
@@ -768,7 +779,8 @@ async function connect(name, mustExist) {      // true: in, false: no online pla
   try {
     roomApi ??= await Promise.race([window.claude?.use ? window.claude.use('room') : directRoom, wait(6000)]) || null;
     if (!roomApi) { roomApi = undefined; return false; }
-    for (const end of mustExist !== undefined && opts.mode === 'code' ? [''] : ['', '-b', '-c', '-d']) {
+    const ends = opts.mode === 'code' ? [''] : ['', '-b', '-c', '-d']; let turn = 0, moved = false;
+    for (const end of ends) {
       const room = await roomApi.join(name + end, mustExist);
       room.presence({k: 1, nm: cleanName(opts.name), st: STATS.map(s => my.st[s.id]), h: null, s: null, rdy: -1});
       for (let i = 0; i < 20 && !room.peers().some(q => q.sameTab); i++) await wait(100);
@@ -777,9 +789,11 @@ async function connect(name, mustExist) {      // true: in, false: no online pla
       if (!self || phase !== 'join') { room.leave(); return !self ? false : true; }
       if (others.length >= 10) { room.leave(); if (opts.mode === 'code') return 'full'; continue; }
       if (mustExist && !others.length) { room.leave(); return 'none'; }
-      const boss = others.find(q => q.presence.h), first = others.every(q => self.peer < q.peer);
+      const boss = others.find(q => q.presence.h), th = boss?.presence.s?.th;
+      if (opts.mode !== 'code' && turn++ < 4 && THEMES[th] && th !== my.platform) { room.leave(); if (!moved) { moved = true; ends.push(end); } continue; }      // that group has moved up: only join it if there is no other
+      const first = others.every(q => self.peer < q.peer);
       net = {room, id: self.peer, host: room.boss ?? (!boss && first), acts: [], actNo: 0, sendT: 0, lostT: 0, seen: 0};
-      if (net.host) room.presence({h: 1});
+      if (net.host) { net.th = my.platform; room.presence({h: 1}); }
       net.off = room.onPeers(() => readPeers(), () => dropped());
       return true;
     }
@@ -788,12 +802,12 @@ async function connect(name, mustExist) {      // true: in, false: no online pla
 }
 function leaveNet() { if (!net) return; const n = net; net = null; n.off?.(); n.room.leave().catch(() => {}); }
 function dropped() { if (!net) return; const h = net.host; net = null; feed('Connection lost. You are playing with NPCs'); if (!h && phase !== 'menu') newRound(); }
-function takeOver() { net.host = true; net.room.presence({h: 1, u: null, q: null}); if (phase === 'loot' && !$('loot').hidden) { players.forEach(p => { if (!p.me) p.remote = !p.npc; }); return; } newRound(); }
+function takeOver() { net.host = true; net.th = here(); net.room.presence({h: 1, u: null, q: null}); if (phase === 'loot' && !$('loot').hidden) { players.forEach(p => { if (!p.me) p.remote = !p.npc; }); return; } newRound(); }
 function readPeers() {
   if (!net) return;
   const peers = net.room.peers(), boss = peers.filter(q => q.peer !== net.id && q.presence.h).sort((a, b) => a.peer < b.peer ? -1 : 1)[0];
   if (net.host) {
-    if (boss && boss.peer < net.id) { net.host = false; net.room.presence({h: null, s: null}); roundNo = -1; return; }   // two hosts met: the lower id stays
+    if (boss && boss.peer < net.id) { net.host = false; net.th = undefined; net.room.presence({h: null, s: null}); roundNo = -1; return; }   // two hosts met: the lower id stays
     for (const p of players) if (p.remote) {
       const g = peers.find(q => q.peer === p.uid);
       if (!g) { if (p.alive) { if (phase === 'play') { p.hitBy = null; out(p, 'gone'); } else { p.alive = false; p.mesh.visible = false; } } continue; }
@@ -811,11 +825,11 @@ function send(dt) {
   if ((net.sendT -= dt) > 0) return; net.sendT = .045;
   const p = me(), quiet = () => {};
   if (!net.host) {
-    if (p) net.room.presence({u: [r2(p.x), r2(p.y), r2(p.z), r2(p.face), r2(p.pitch), r2(p.vx), r2(p.vz), itemOf(p).ch, bitsOf(p), roundNo], q: net.acts, rdy: ready ? roundNo : roundNo - 1, st: STATS.map(s => my.st[s.id])}).catch(quiet);
+    if (p) net.room.presence({u: [r2(p.x), r2(p.y), r2(p.z), r2(p.face), r2(p.pitch), r2(p.vx), r2(p.vz), itemOf(p).ch, bitsOf(p), roundNo], q: net.acts, rdy: ready ? roundNo : roundNo - 1, up: phase === 'loot' && loot && canMove() ? roundNo : -1, st: STATS.map(s => my.st[s.id])}).catch(quiet);
     else net.room.presence({rdy: 1e9}).catch(quiet);
     return;
   }
-  net.room.presence({s: {r: roundNo, ph: phase, pt: r2(phaseT), ck: r2(clock), th: my.platform, w: winner ? winner.uid : '', f: lastFeed, c: colList.map(c => c.lock > 0 ? 'L' : c.state).join(''),
+  net.room.presence({s: {r: roundNo, ph: phase, pt: r2(phaseT), ck: r2(clock), th: here(), w: winner ? winner.uid : '', f: lastFeed, c: colList.map(c => c.lock > 0 ? 'L' : c.state).join(''),
     P: players.map(p => [p.uid, p.npc ? '' : p.name, p.lookNo, p.npc ? 1 : 0, r2(p.x), r2(p.y), r2(p.z), r2(p.face), r2(p.pitch), r2(p.vx), r2(p.vz), Math.ceil(p.hp), p.max, itemOf(p).ch, bitsOf(p), p.mask, p.kn, ...p.kv.map(r2)]),
     A: shots.filter(a => !a.stuck).slice(-14).map(a => [a.id, ITEMS[a.kind].ch, r2(a.x), r2(a.y), r2(a.z), r2(a.vx), r2(a.vy), r2(a.vz), a.by.uid])}}).catch(quiet);
 }
@@ -823,13 +837,14 @@ function readSnap(s) {
   if (!s || !Array.isArray(s.P) || !THEMES[s.th] || typeof s.c !== 'string') return;
   if (s.r !== roundNo || !players.length) {
     if (phase === 'loot') finishLoot();
+    const up = s.th > net.th; net.th = s.th; if (up) climb(s.th);
     clearRound(); setTheme(s.th); buildPlatform(s.P.length); roundNo = s.r; net.seenShot = 0;
     players = s.P.slice(0, 10).map(a => {
       const mine = a[0] === net.id, look = a[3] ? NPC_LOOKS[s.th][a[2]] || NPC_LOOKS[s.th][0] : HUMAN_LOOKS[a[2]] || HUMAN_LOOKS[0];
       const p = makePlayer({uid: String(a[0]), name: a[3] ? look.name : cleanName(a[1]), look, lookNo: a[2], npc: !!a[3], me: mine, x: +a[4], z: +a[6], face: +a[7], hp: +a[11], max: +a[12], st: {...my.st}, item: BY_CH[a[13]] || 'sword'});
       if (mine) p.items = slotsOf(my.items); p.kn = a[16] | 0; if (!(a[14] & 16)) { p.alive = false; p.mesh.visible = false; } return p;
     });
-    lastFeed = Array.isArray(s.f) ? s.f : lastFeed; beginRound(false); shout('');
+    lastFeed = Array.isArray(s.f) ? s.f : lastFeed; beginRound(false); shout(''); if (up) feed(movedText());
     if (!me()) { ready = true; phase = s.ph === 'count' ? 'count' : 'play'; feed('You join in the next round'); feedT = 9; }
   }
   if (s.ph === 'play' && phase === 'count') { phase = 'play'; phaseT = 0; shout('Fight!'); sfx.go(); }
