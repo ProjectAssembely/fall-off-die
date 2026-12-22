@@ -170,7 +170,7 @@ function buildPlatform(fighters) {
   const put = (c, kind, y) => { const m = inst[kind], i = m.count++; c.blocks.push({m, i, y}); };
   for (let x = -WIDE; x <= WIDE; x++) for (let z = -LONG; z <= LONG; z++) {
     if (has(layout.holes, x, z) || (Math.abs(z) === LONG && Math.abs(x) === WIDE)) continue;
-    const c = {x, z, blocks: [], state: 0, time: 0, v: 0, dy: 0, top: 0, lock: 0};
+    const c = {x, z, blocks: [], state: 0, time: 0, v: 0, dy: 0, top: 0, lock: 0, at: -99};
     put(c, Math.abs(z) < 2 ? 'deck' : 'ground', -1);
     if (Math.abs(x) < WIDE || rand() < .5) put(c, rand() < .5 ? 'under' : 'rock', -2);
     if (Math.abs(x) < WIDE && rand() < .75 - Math.abs(x) * .3) { put(c, 'rock', -3); if (rand() < .4) put(c, 'rock', -4); }
@@ -191,6 +191,7 @@ function place(c, jitter) {
 }
 function setCol(c, state, time = RULES.warn) {
   if (state === c.state) return;
+  if (!c.state) c.at = clock;                       // when it started to go, for how long NPCs take to notice
   c.state = state; c.time = time;
   if (state === 0) { c.dy = c.v = 0; tint(c, 'w'); place(c, 0); burst(c.x, .2, c.z, 3, '#ffffff', 2); }
   if (state === 1) tint(c, 'warn');
@@ -303,7 +304,7 @@ function makePlayer(o) {
   return Object.assign(o, {
     mesh, tag, y: 0, vx: 0, vy: 0, vz: 0, pitch: 0, ground: true, air: 0, fallen: false, alive: true, blocked: false,
     sel: 0, swing: 0, cool: rand(.4), pull: -1, pressed: false, stun: 0, hits: 0, hitBy: null, hitAt: -9, red: 0, struck: false,
-    fx: {}, mask: 0, poisonT: 0, kn: 0, kv: [0, 0, 0], acts: 0, to: null,
+    fx: {}, mask: 0, poisonT: 0, luck: rand(9), kn: 0, kv: [0, 0, 0], acts: 0, to: null,
     mx: 0, mz: 0, wantJump: 0, using: false, think: rand(.4), foe: null, mood: 0, run: 0, side: rand() < .5 ? 1 : -1
   });
 }
@@ -606,7 +607,12 @@ function choose(p, d) {          // which item to hold for the next moment
   let best = -1; p.items.forEach((s, j) => { const t = ITEMS[s.id]; if (t.type !== 'melee') return; const v = (t.kb + t.dmg * .8) / (t.cool + .5) + t.reach; if (v > best) { best = v; i = j; } });
   return Math.max(0, i);
 }
+function notices(p, c) {         // NPCs miss a falling square for a while, so they can stand on it too long or walk into the gap
+  if (!c.state) return true;
+  const h = Math.sin(c.x * 12.9 + c.z * 78.2 + p.luck * 37.7) * 43758.5; return clock - c.at > (h - Math.floor(h)) * (RULES.notice[0] + (RULES.notice[1] - RULES.notice[0]) * themeNo / (THEMES.length - 1));
+}
 function thinkBot(p, dt) {
+  const safe = (x, z) => { const c = colAt(x, z); return !!c && (c.state === 0 || !notices(p, c)); }, holds = (x, z) => { const c = colAt(x, z); return !!c && (c.state < 2 || !notices(p, c)); };
   const L = theme.ai; p.think -= dt; p.once -= dt; p.using = false;
   if (p.think <= 0) {
     p.think = L.react * rand(.7, 1.3);

@@ -7,7 +7,8 @@ const RULES = {
   winnerFull: 2, otherFull: 1,     // items after a round once the bag is full
   size: {long: [13, 30], wide: [5, 8], holes: [1, 3]},   // blocks each way from the middle, for 2 and for 10 fighters: 27 x 11 up to 61 x 17, with 1 to 3 holes in the floor
   spawnGap: 5,                            // starting spots are at least this many blocks apart
-  health: 12, healthUp: 2, healPotion: 6, push: .95, crumbleStart: 8, crumbleLength: 50, warn: 1.6
+  health: 12, healthUp: 2, healPotion: 6, push: .95, crumbleStart: 8, crumbleLength: 50, warn: 1.6,
+  notice: [3.4, 1.7]                      // NPCs take up to this many seconds to notice a falling square, on the first and on the last platform
 };
 const STATS = [
   {id: 'power', name: 'Knockback', text: 'Your hits send people 12% further'},
