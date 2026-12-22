@@ -8,7 +8,8 @@ const directRoom = (() => {
   const loadPeer = () => loading ||= new Promise((ok, no) => { const s = document.createElement('script'); s.src = 'lib/peerjs.min.js'; s.onload = ok; s.onerror = () => { loading = null; no(new Error('peerjs did not load')); }; document.head.append(s); });
   const once = (thing, good, ms) => new Promise((ok, no) => { const t = setTimeout(() => no(new Error('timeout')), ms); thing.on(good, v => { clearTimeout(t); ok(v); }); thing.on('error', e => { clearTimeout(t); no(e); }); });
 
-  async function join(name) {
+  // mustExist: only join a game that is already open, never start one. Fails with why = 'none' or 'full'
+  async function join(name, mustExist) {
     const self = {peer: 'p' + Math.random().toString(36).slice(2, 12), presence: {}, sameTab: true, kind: 'viewer'};
     const links = new Map(); let peer = null, notify = null, left = false, seq = 0;
     const changed = () => notify?.();
@@ -29,6 +30,17 @@ const directRoom = (() => {
       onPeers(f) { notify = f; return () => { notify = null; }; },
       async presence(patch) { for (const k in patch) if (patch[k] === null) delete self.presence[k]; else self.presence[k] = patch[k]; for (const c of links.keys()) post(c); },
       async leave() { left = true; clearInterval(tidy); removeEventListener('pagehide', bye); links.clear(); peer?.destroy(); },
+      async findGame() {            // join a game that must already be open: ask for all its possible ids at once
+        const guest = new Peer(window.PEER_OPTIONS || {}); await once(guest, 'open', 7000);
+        let missing = 0, full = false; const tries = ENDS.map(end => guest.connect(PREFIX + name + end, {serialization: 'json', reliable: false}));
+        const conn = await new Promise(ok => {
+          setTimeout(ok, 9000); guest.on('error', e => { if (e.type !== 'peer-unavailable' || ++missing === ENDS.length) ok(); });
+          for (const c of tries) c.on('data', m => { if (m?.full) { full = true; ok(); } else ok(c); });
+        });
+        for (const c of tries) if (c !== conn) c.close();
+        if (!conn || left) { guest.destroy(); throw Object.assign(new Error('no game'), {why: full ? 'full' : 'none'}); }
+        peer = guest; link(conn);
+      },
       async elect() {               // become the host, or find them. true when we are the host
         for (const c of [...links.keys()]) drop(c); peer?.destroy(); peer = null; room.boss = false;
         for (const end of ENDS) for (let go = 0; go < 2 && !left; go++) {
@@ -59,7 +71,7 @@ const directRoom = (() => {
     };
     const tidy = setInterval(() => { for (const [c, q] of links) if (Date.now() - q.heard > SILENT) drop(c); }, 1000);
     const bye = () => room.leave(); addEventListener('pagehide', bye);
-    try { await loadPeer(); await room.elect(); } catch (e) { room.leave(); throw e; }
+    try { await loadPeer(); await (mustExist ? room.findGame() : room.elect()); } catch (e) { room.leave(); throw e; }
     return room;
   }
   return {join};

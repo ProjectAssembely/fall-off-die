@@ -15,7 +15,7 @@ let LONG = 15, WIDE = 2;            // the platform reaches this many blocks eac
 const load = (k, d) => { try { return {...d, ...JSON.parse(localStorage.getItem(k) || '{}')}; } catch { return d; } };
 const store = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
 const fresh = () => ({platform: 0, items: ['sword', 'bow'], st: {power: 0, resist: 0, health: 0}, trades: 0, rounds: 0, wins: 0, best: 0});
-let opts = load('falloff-opts', {size: 4, mode: 'online', name: '', muted: false}), my = load('falloff-progress', fresh());
+let opts = load('falloff-opts', {size: 4, mode: 'online', name: '', muted: false, code: '', made: ''}), my = load('falloff-progress', fresh());
 if (![2, 4, 6, 8, 10].includes(opts.size)) opts.size = 4;
 if (!THEMES[my.platform] || !Array.isArray(my.items) || !my.items.length || my.items.some(i => !ITEMS[i]) || !my.st) my = fresh();
 my.best = Math.max(my.best | 0, my.platform);
@@ -364,6 +364,7 @@ function toMenu() {
 }
 async function play() {
   if (phase !== 'menu') return;
+  if (opts.mode === 'code' && opts.code.length !== CODE_LONG) { $('status').textContent = `Type the ${CODE_LONG}-character code a friend gave you, or press New code to start a game.`; $('code').focus(); return; }
   wakeAudio(); lock(); phase = 'join'; panel = false; roundNo = 0;
   $('menu').hidden = $('over').hidden = true; $('hud').hidden = $('pause').hidden = false; $('touch').hidden = !coarse; document.body.classList.toggle('touching', coarse);
   document.activeElement?.blur?.();
@@ -371,7 +372,15 @@ async function play() {
 }
 async function enter() {         // go to the platform we are on, with other people if there are any
   leaveNet(); phase = 'join'; clearRound(); setTheme(my.platform); buildPlatform(opts.size); $('chips').textContent = $('bar').textContent = ''; $('vitals').hidden = true;
-  if (opts.mode === 'online') { shout('Joining'); if (await connect('p' + (my.platform + 1)) === false) feed('Online play is not available here. You are playing with NPCs'); if (phase !== 'join') return; }
+  if (opts.mode !== 'npc') {
+    const byCode = opts.mode === 'code'; shout('Joining');
+    const got = await connect(byCode ? 'c-' + opts.code.toLowerCase() : 'p' + (my.platform + 1), byCode && opts.made !== opts.code);
+    if (phase !== 'join') return;
+    if (byCode && got !== true) {
+      toMenu(); $('status').textContent = got === 'none' ? `No game found with code ${opts.code}. Check the code, or press New code to start your own game.` : got === 'full' ? `The game with code ${opts.code} is full.` : 'Could not connect. Check your internet connection and try again.'; return;
+    }
+    if (!got) feed('Online play is not available here. You are playing with NPCs');
+  }
   if (host()) { shout(''); newRound(); }
 }
 function shout(text) { const e = $('shout'); if (e.textContent === text) return; e.textContent = text; e.classList.remove('pop'); void e.offsetWidth; if (text) e.classList.add('pop'); }
@@ -387,7 +396,7 @@ function chips() {
   goal();
 }
 function goal() {
-  $('goal').textContent = `${theme.name}. Bag ${my.items.length} of ${RULES.bag}, trades ${my.trades} of ${RULES.trades}`;
+  $('goal').textContent = `${net && opts.mode === 'code' ? 'Code ' + opts.code + '. ' : ''}${theme.name}. Bag ${my.items.length} of ${RULES.bag}, trades ${my.trades} of ${RULES.trades}`;
 }
 function out(p, how) {           // host decides, guests hear it
   p.alive = false; p.mesh.visible = false; p.tag.hidden = true;
@@ -412,11 +421,11 @@ function showRoundEnd() {
   shout(!winner ? 'Draw' : winner.me ? 'You win!' : winner.name + ' wins!');
 }
 function setPanel(on) {
-  if (on && (panel || !['count', 'play', 'roundEnd'].includes(phase))) return;
+  if (on && (panel || !['count', 'play', 'roundEnd', 'loot'].includes(phase))) return;
   if (on === panel) return;
   panel = on; $('over').hidden = !on; clearInput();
-  if (on) { unlock(); $('overTitle').textContent = net ? 'Menu' : 'Paused'; $('overStats').innerHTML = statLines(); }
-  else { document.activeElement?.blur?.(); if (me()?.alive) lock(); }
+  if (on) { unlock(); $('overTitle').textContent = net ? 'Menu' : 'Paused'; $('overStats').innerHTML = statLines(); $('share').hidden = !together(); $('shareCode').textContent = opts.code; $('copy').textContent = copyLabel; }
+  else { document.activeElement?.blur?.(); if (phase !== 'loot' && me()?.alive) lock(); }
 }
 const statLines = () => STATS.map(s => `<li><span>${s.name}</span>level ${my.st[s.id]}</li>`).join('') + `<li><span>Rounds won</span>${my.wins} of ${my.rounds}</li>`;
 
@@ -435,6 +444,7 @@ function deal() {                // put items in the bag until it is full
   while (loot.queue.length && my.items.length < RULES.bag) { const id = loot.queue.shift(); my.items.push(id); loot.got.push(id); }
   saveMy(); drawLoot();
 }
+const together = () => net && opts.mode === 'code';      // friends on a code stay in one game, on the host's platform
 const canMove = () => my.items.length >= RULES.bag && my.trades >= RULES.trades;
 const itemCard = id => `<div class="item"><u data-i="${id}"></u><p><b>${ITEMS[id].name}</b>${ITEMS[id].text}</p></div>`;
 function drawLoot() {
@@ -447,8 +457,8 @@ function drawLoot() {
     if (L.queue.length) h += `<p>Your bag is full. To take this item, drag another one out of your bag, or click it.</p>${itemCard(L.queue[0])}<div class="bag">${my.items.map((id, i) => `<button class="plain" data-trade="${i}" aria-label="Trade away ${ITEMS[id].name}"><u data-i="${id}"></u><small>${ITEMS[id].name}</small></button>`).join('')}</div><div class="void">Drop it here to get rid of it</div><button class="plain" data-keep="1">Keep my bag, no trade</button>`;
     else {
       const next = canMove(), last = my.platform === THEMES.length - 1;
-      h += next ? `<p class="up">${last ? 'You cleared the last platform. Keep fighting for as long as you like.' : `Full bag and ${RULES.trades} trades. You move on to platform ${my.platform + 2}, ${THEMES[my.platform + 1].name}, where the ${THEMES[my.platform + 1].npc} are tougher.`}</p>` : '';
-      h += ready ? '<p>Waiting for the other players</p>' : `<button class="go" data-next="1">${next && !last ? 'Next platform' : 'Next round'}</button>`;
+      h += next ? `<p class="up">${last ? 'You cleared the last platform. Keep fighting for as long as you like.' : `Full bag and ${RULES.trades} trades. You move on to platform ${my.platform + 2}, ${THEMES[my.platform + 1].name}, where the ${THEMES[my.platform + 1].npc} are tougher.${together() && !net.host ? ' You stay with this group for now, on the host\'s platform.' : ''}`}</p>` : '';
+      h += ready ? '<p>Waiting for the other players</p>' : `<button class="go" data-next="1">${next && !last && !(together() && !net.host) ? 'Next platform' : 'Next round'}</button>`;
     }
     h += `<div class="meters"><p>Bag ${my.items.length} of ${RULES.bag}</p><div><i style="width:${my.items.length / RULES.bag * 100}%"></i></div><p>Trades ${Math.min(my.trades, RULES.trades)} of ${RULES.trades}</p><div><i style="width:${Math.min(1, my.trades / RULES.trades) * 100}%"></i></div></div>`;
   }
@@ -480,7 +490,8 @@ $('loot').addEventListener('click', e => {
 }
 function trade(i) { const id = loot.queue.shift(); my.items[i] = id; loot.got.push(id); my.trades++; sfx.build(); deal(); }
 function lootDone() {
-  if (canMove() && my.platform < THEMES.length - 1) { my.platform++; my.trades = 0; my.best = Math.max(my.best, my.platform); saveMy(); $('loot').hidden = true; lock(); enter(); return; }
+  const move = canMove() && my.platform < THEMES.length - 1; if (move) { my.platform++; my.trades = 0; my.best = Math.max(my.best, my.platform); saveMy(); }
+  if (move && !together()) { $('loot').hidden = true; lock(); enter(); return; }
   ready = true; saveMy(); lock(); if (net) drawLoot(); else newRound();
 }
 function finishLoot() {          // the next round is starting: settle what was left open
@@ -747,25 +758,26 @@ let roomApi;
 const guests = () => net ? net.room.peers().filter(q => q.peer !== net.id && q.kind === 'viewer' && q.presence.k === 1 && !q.presence.h) : [];
 const guestsReady = () => players.filter(p => p.remote).every(p => { const g = guests().find(q => q.peer === p.uid); return !g || g.presence.rdy >= roundNo; });
 const wait = ms => new Promise(r => setTimeout(r, ms));
-async function connect(name) {
+async function connect(name, mustExist) {      // true: in, false: no online play here, 'none' or 'full': that code did not work
   try {
     roomApi ??= await Promise.race([window.claude?.use ? window.claude.use('room') : directRoom, wait(6000)]) || null;
     if (!roomApi) { roomApi = undefined; return false; }
-    for (const end of ['', '-b', '-c', '-d']) {
-      const room = await roomApi.join(name + end);
+    for (const end of mustExist !== undefined && opts.mode === 'code' ? [''] : ['', '-b', '-c', '-d']) {
+      const room = await roomApi.join(name + end, mustExist);
       room.presence({k: 1, nm: cleanName(opts.name), st: STATS.map(s => my.st[s.id]), h: null, s: null, rdy: -1});
       for (let i = 0; i < 20 && !room.peers().some(q => q.sameTab); i++) await wait(100);
       await wait(1300);                       // others take a moment to show up
       const self = room.peers().find(q => q.sameTab), others = room.peers().filter(q => !q.sameTab && q.presence.k === 1);
       if (!self || phase !== 'join') { room.leave(); return !self ? false : true; }
-      if (others.length >= 10) { room.leave(); continue; }
+      if (others.length >= 10) { room.leave(); if (opts.mode === 'code') return 'full'; continue; }
+      if (mustExist && !others.length) { room.leave(); return 'none'; }
       const boss = others.find(q => q.presence.h), first = others.every(q => self.peer < q.peer);
       net = {room, id: self.peer, host: room.boss ?? (!boss && first), acts: [], actNo: 0, sendT: 0, lostT: 0, seen: 0};
       if (net.host) room.presence({h: 1});
       net.off = room.onPeers(() => readPeers(), () => dropped());
       return true;
     }
-  } catch (e) { console.warn('online play unavailable', e); }
+  } catch (e) { if (e.why) return e.why; console.warn('online play unavailable', e); }
   return false;
 }
 function leaveNet() { if (!net) return; const n = net; net = null; n.off?.(); n.room.leave().catch(() => {}); }
@@ -944,7 +956,7 @@ let letGo = false;
 const inRound = () => ['count', 'play', 'roundEnd'].includes(phase) && !panel;
 addEventListener('keydown', e => {
   if (e.ctrlKey || e.metaKey || e.altKey || e.target.tagName === 'INPUT') return;
-  if (e.code === 'Escape' || e.code === 'KeyP') { if (!e.repeat) setPanel(!panel && inRound()); return; }
+  if (e.code === 'Escape' || e.code === 'KeyP') { if (!e.repeat) setPanel(!panel); return; }
   if (!inRound()) return;
   if (/^(Arrow|Space)/.test(e.code)) e.preventDefault();
   if (e.repeat) return;
@@ -955,13 +967,16 @@ addEventListener('keydown', e => {
   if (p && e.code === 'KeyQ') setItem(p.sel - 1); if (p && e.code === 'KeyE') setItem(p.sel + 1);
 });
 addEventListener('keyup', e => keysDown.delete(e.code));
-addEventListener('blur', () => { clearInput(); if (!net) setPanel(true); });
+addEventListener('blur', () => { clearInput(); if (!net && phase !== 'loot') setPanel(true); });
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden) return;
   if (net && phase !== 'menu') { toMenu(); $('status').textContent = 'You left the game when the page was hidden. Press Play to go back in.'; }   // a hidden host would freeze everyone
   else setPanel(true);
 });
-document.addEventListener('pointerlockchange', () => { if (!document.pointerLockElement) { if (!letGo) setPanel(true); letGo = false; } });
+document.addEventListener('pointerlockchange', () => {
+  if (document.pointerLockElement) { if (!inRound() && phase !== 'join') unlock(); return; }   // granted too late, a menu is already open
+  if (!letGo && phase !== 'loot') setPanel(true); letGo = false;
+});
 const view = $('view'); let drag = null;
 view.addEventListener('pointerdown', e => {
   if (!inRound()) return;
@@ -997,11 +1012,27 @@ for (const t of ['pointerup', 'pointercancel']) view.addEventListener(t, e => { 
   for (const t of ['pointerup', 'pointercancel', 'pointerleave']) $('tJump').addEventListener(t, () => keysDown.delete('Space'));
 }
 for (const seg of document.querySelectorAll('.seg[data-opt]')) {
-  const k = seg.dataset.opt, list = {size: [2, 4, 6, 8, 10].map(n => [n, n]), mode: [['online', 'People'], ['npc', 'NPCs only']]}[k];
+  const k = seg.dataset.opt, list = {size: [2, 4, 6, 8, 10].map(n => [n, n]), mode: [['online', 'Anyone'], ['code', 'Friends'], ['npc', 'NPCs']]}[k];
   seg.innerHTML = list.map(([v, t]) => `<label><input type="radio" id="${k}-${v}" name="${k}" value="${v}"${opts[k] === v ? ' checked' : ''}><span>${t}</span></label>`).join('');
-  seg.addEventListener('change', e => { opts[k] = list.find(c => String(c[0]) === e.target.value)[0]; saveOpts(); });
+  seg.addEventListener('change', e => { opts[k] = list.find(c => String(c[0]) === e.target.value)[0]; saveOpts(); showCode(); });
 }
 $('name').value = opts.name; $('name').addEventListener('input', e => { opts.name = e.target.value.slice(0, 12); saveOpts(); });
+// ---------- join codes ----------
+const LETTERS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789', CODE_LONG = 5;      // no look-alikes such as 0 and O
+const cleanCode = s => String(s).toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, CODE_LONG);
+const linkable = !window.claude?.use && /^https?:$/.test(location.protocol), copyLabel = linkable ? 'Copy invite link' : 'Copy code';
+function showCode() { $('codeRow').hidden = opts.mode !== 'code'; if ($('code').value !== opts.code) $('code').value = opts.code; }
+$('code').addEventListener('input', e => { opts.code = cleanCode(e.target.value); e.target.value = opts.code; saveOpts(); });
+$('code').addEventListener('keydown', e => { if (e.key === 'Enter') play(); });
+$('newCode').onclick = () => {
+  opts.code = opts.made = [...crypto.getRandomValues(new Uint32Array(CODE_LONG))].map(n => LETTERS[n % LETTERS.length]).join(''); saveOpts(); showCode();
+  $('status').textContent = `Your code is ${opts.code}. Press Play to open the game, then give friends the code.`;
+};
+$('copy').onclick = () => navigator.clipboard.writeText(linkable ? location.href.split('#')[0] + '#join-' + opts.code.toLowerCase() : opts.code).then(() => $('copy').textContent = 'Copied', () => $('copy').textContent = 'Could not copy');
+function readLink() {              // an invite link ends in #join-code
+  const c = /^#join-([a-z0-9]+)$/i.exec(location.hash); if (!c || cleanCode(c[1]).length !== CODE_LONG) return false;
+  opts.code = cleanCode(c[1]); opts.mode = 'code'; saveOpts(); $('mode-code').checked = true; showCode(); return true;
+}
 $('keys').innerHTML = (coarse
   ? [['Stick', 'Move'], ['Drag the view', 'Look and aim'], ['Use', 'Swing, throw, drink. Hold for the bow'], ['Tap an item', 'Hold it']]
   : [['WASD, Space', 'Move, jump'], ['Mouse', 'Look and aim'], ['Click', 'Use item. Hold for the bow'], ['Wheel, Q, E, 1 to 0', 'Switch item']]
@@ -1031,4 +1062,5 @@ $('skip').onclick = skipRound;
 addEventListener('resize', resize);
 
 $('direct').hidden = !!window.claude?.use;
-resize(); showMute(); toMenu(); requestAnimationFrame(frame);
+addEventListener('hashchange', () => { if (readLink() && phase === 'menu') $('status').textContent = `Press Play to join the game with code ${opts.code}.`; });
+showCode(); resize(); showMute(); toMenu(); if (readLink()) $('status').textContent = `Press Play to join the game with code ${opts.code}.`; requestAnimationFrame(frame);

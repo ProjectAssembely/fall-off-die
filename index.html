@@ -64,7 +64,9 @@ legend{float:left;width:104px;padding:0}
 .seg input:checked+span{background:var(--ink);color:#1a1528}
 .go{display:block;width:100%;background:#3d7f2d;font-size:26px;font-weight:700;padding:10px;margin:18px 0;box-shadow:inset 4px 4px 0 #6cbd52,inset -4px -4px 0 #265a1b,0 0 0 3px #000}
 .go:active,.plain:active{transform:translateY(2px)}
-#name{flex:1;height:44px;font:inherit;color:var(--ink);background:var(--low);border:0;padding:0 12px;user-select:text;-webkit-user-select:text}
+#codeRow{gap:12px}#codeRow .plain{width:auto;padding:0 14px;flex:none}
+#share{background:var(--low);padding:12px;margin-bottom:12px}#share p{margin:0 0 10px}#share b{font-size:26px;letter-spacing:2px;display:block}
+#name,#code{flex:1;height:44px;font:inherit;color:var(--ink);background:var(--low);border:0;padding:0 12px;user-select:text;-webkit-user-select:text}
 #where .seg{flex-wrap:wrap}#where label{flex:1 0 38px}
 #direct{font-size:14px;margin:0}
 #reset{margin-top:14px;font-size:16px}
@@ -89,7 +91,7 @@ small{font-size:14px;line-height:1.25}
 #loot .meters p{margin:0;font-size:15px}.meters div{height:12px;background:var(--low)}.meters i{display:block;height:100%;background:#ffcf4a}
 .keys{margin:0;display:grid;grid-template-columns:auto minmax(0,1fr);gap:3px 16px;font-size:16px}
 .keys dt{font-weight:700}.keys dd{margin:0}
-#over{left:50%;top:50%;transform:translate(-50%,-50%);width:min(410px,calc(100% - 38px))}
+#over{z-index:5;left:50%;top:50%;transform:translate(-50%,-50%);width:min(410px,calc(100% - 38px))}
 #over h2{font-size:36px;margin-bottom:12px}
 #over ol{list-style:none;margin:0;padding:0}
 #over li{display:flex;gap:10px;align-items:center;padding:5px 0}
@@ -105,7 +107,7 @@ small{font-size:14px;line-height:1.25}
 #tJump{right:18px;bottom:134px;width:94px;height:62px}
 .touching #low{bottom:206px}.touching .slot{width:39px;height:39px;padding:4px}.touching #bar{max-width:340px}
 #fail{left:16px;right:16px;top:16px}
-@media(max-width:700px){.picks{grid-template-columns:minmax(0,1fr)}.touching .chip span{display:none}.touching .chip{padding:3px}#menu{left:19px;top:auto;bottom:22px;transform:none;padding:18px 20px}#menu h1{font-size:36px}#menu>p{margin:4px 0 12px}.go{margin:14px 0}fieldset{margin-bottom:8px}}
+@media(max-width:700px){.picks{grid-template-columns:minmax(0,1fr)}.touching .chip span{display:none}.touching .chip{padding:3px}#menu{left:19px;top:auto;bottom:22px;transform:none;padding:18px 20px}#menu h1{font-size:30px}#menu legend{width:92px}#menu .seg{font-size:15px}#menu>p{margin:4px 0 12px}.go{margin:14px 0}fieldset{margin-bottom:8px}}
 @media(max-height:560px){.panel{padding:14px 20px}#menu h1{font-size:30px}.go{font-size:22px;padding:6px;margin:12px 0}fieldset{margin-bottom:6px}.touching #low{bottom:8px;left:160px;right:130px}.touching #bar{max-width:none}.touching .slot{width:33px;height:33px}}
 @media(prefers-reduced-motion:reduce){#shout.pop{animation:none}}
 </style>
@@ -136,7 +138,8 @@ small{font-size:14px;line-height:1.25}
   <p id="status"></p>
   <fieldset><legend>Name</legend><input id="name" type="text" maxlength="12" placeholder="Player" autocomplete="off" spellcheck="false" aria-label="Your name"></fieldset>
   <fieldset><legend>Fighters</legend><div class="seg" data-opt="size"></div></fieldset>
-  <fieldset><legend>Against</legend><div class="seg" data-opt="mode"></div></fieldset>
+  <fieldset><legend>Play with</legend><div class="seg" data-opt="mode"></div></fieldset>
+  <fieldset id="codeRow" hidden><legend>Code</legend><input id="code" type="text" maxlength="8" placeholder="Type a code" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="Join code"><button id="newCode" class="plain" type="button">New code</button></fieldset>
   <fieldset id="where" hidden><legend>Platform</legend><div class="seg"></div></fieldset>
   <p id="direct" hidden>Online play connects players directly, so other players could see your IP address.</p>
   <button id="play" class="go">Play</button>
@@ -146,6 +149,7 @@ small{font-size:14px;line-height:1.25}
 
 <section id="over" class="panel" hidden>
   <h2 id="overTitle"></h2>
+  <div id="share" hidden><p>Friends can join with code <b id="shareCode"></b></p><button id="copy" class="plain">Copy code</button></div>
   <ol id="overStats"></ol>
   <button id="again" class="go">Keep playing</button>
   <button id="toMenu" class="plain">Main menu</button>
